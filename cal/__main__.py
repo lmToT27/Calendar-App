@@ -1,8 +1,10 @@
-from cal import _core
+from cal.core.logsetup import setup_logging
 
 
 def main() -> None:
-    print("CAL core ok:", _core.add(2, 3))
+    setup_logging()
+    from cal.ui.app import run
+    run()
 
 
 if __name__ == "__main__":
