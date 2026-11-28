@@ -12,6 +12,7 @@ from cal.core import paths
 from cal.core.commands import Command, CommandRegistry, History
 from cal.core.database import Database
 from cal.ui.keymap import event_to_spec, is_text_input, should_dispatch
+from cal.ui.views.timeline import Timeline
 
 log = logging.getLogger(__name__)
 
@@ -35,8 +36,10 @@ class App(ctk.CTk):
 
         self.main = ctk.CTkFrame(self)
         self.main.grid(row=0, column=0, sticky="nsew", padx=8, pady=(8, 0))
-        ctk.CTkLabel(self.main, text="CAL: Timeline sẽ nằm ở đây (M3b)").place(
-            relx=0.5, rely=0.5, anchor="center")
+        self.main.grid_rowconfigure(0, weight=1)
+        self.main.grid_columnconfigure(0, weight=1)
+        self.timeline = Timeline(self.main, self.db)
+        self.timeline.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
 
         self.status = ctk.CTkLabel(self, text="", anchor="w")
         self.status.grid(row=1, column=0, sticky="ew", padx=12, pady=6)
