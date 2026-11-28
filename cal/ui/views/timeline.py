@@ -5,8 +5,6 @@ import tkinter as tk
 from datetime import date, datetime, timedelta, tzinfo
 from typing import Iterable
 
-import customtkinter as ctk
-
 from cal.core.database import Database
 from cal.core.models import Event
 from cal.core.timeutil import (
@@ -15,6 +13,7 @@ from cal.core.timeutil import (
     local_day_range,
     timestamp_to_local_datetime,
 )
+from cal.ui.ctk import ctk
 
 AXIS_WIDTH = 68
 DAY_TOP = 18

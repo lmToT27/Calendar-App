@@ -6,11 +6,10 @@ import sys
 import tkinter as tk
 import traceback
 
-import customtkinter as ctk
-
 from cal.core import paths
 from cal.core.commands import Command, CommandRegistry, History
 from cal.core.database import Database
+from cal.ui.ctk import ctk
 from cal.ui.keymap import event_to_spec, is_text_input, should_dispatch
 from cal.ui.views.timeline import Timeline
 
