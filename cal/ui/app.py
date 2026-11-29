@@ -20,6 +20,7 @@ from cal.core.timeutil import timestamp_to_local_datetime
 from cal.ui.ctk import ctk
 from cal.ui.event_form import EventForm, event_display_date
 from cal.ui.keymap import event_to_spec, is_text_input, should_dispatch
+from cal.ui.palette import CommandPalette
 from cal.ui.views.timeline import Timeline
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ class App(ctk.CTk):
         self.history = history
         self._status_job: str | None = None
         self._event_form: EventForm | None = None
+        self._palette: CommandPalette | None = None
 
         self.title("CAL")
         self.geometry("1000x700")
@@ -77,6 +79,9 @@ class App(ctk.CTk):
     def _register_commands(self) -> None:
         reg = self.registry
         reg.register(Command("app.quit", "Thoát CAL", self.quit_app, ("Ctrl+Q",)))
+        reg.register(Command(
+            "app.palette", "Mở Command Palette", self._open_palette,
+            ("Ctrl+Shift+P",)))
         reg.register(Command("nav.today", "Đi đến hôm nay", self._nav_today, ("T",)))
         reg.register(Command("nav.prev", "Ngày trước", self._nav_previous, ("Left",)))
         reg.register(Command("nav.next", "Ngày sau", self._nav_next, ("Right",)))
@@ -220,6 +225,20 @@ class App(ctk.CTk):
 
     def _debug_error(self) -> None:
         raise RuntimeError("Lỗi thử nghiệm")
+
+    def _open_palette(self) -> None:
+        if self._palette is not None and self._palette.winfo_exists():
+            self._palette.focus_search()
+            return
+        self._palette = CommandPalette(
+            self,
+            registry=self.registry,
+            on_execute=self.registry.run,
+            on_close=self._palette_closed,
+        )
+
+    def _palette_closed(self) -> None:
+        self._palette = None
 
     def quit_app(self) -> None:
         if self._status_job is not None:
