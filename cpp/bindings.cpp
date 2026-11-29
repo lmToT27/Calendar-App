@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "event.hpp"
+#include "layout.hpp"
+#include "recurrence.hpp"
 #include "search.hpp"
 
 namespace py = pybind11;
@@ -27,6 +29,18 @@ PYBIND11_MODULE(_core, m) {
     m.doc() = "CAL core engine";
     m.def("add", &add, "Smoke-test function");
     m.def("sort_events", &sort_events, py::arg("events"));
+
+    py::class_<cal::LayoutItem>(m, "LayoutItem")
+        .def_readonly("index", &cal::LayoutItem::index)
+        .def_readonly("column", &cal::LayoutItem::column)
+        .def_readonly("columns", &cal::LayoutItem::columns);
+    m.def("layout_events", &cal::layout_events, py::arg("events"));
+    m.def(
+        "expand_recurrence_days", &cal::expand_recurrence_days,
+        py::arg("start_ordinal"), py::arg("range_start_ordinal"),
+        py::arg("range_end_ordinal"), py::arg("frequency"),
+        py::arg("interval") = 1, py::arg("by_weekdays") = std::vector<int>{},
+        py::arg("count") = py::none(), py::arg("until_ordinal") = py::none());
 
     py::class_<cal::Event>(m, "Event")
         .def(py::init([](std::string title, int64_t start_ts, int64_t end_ts,

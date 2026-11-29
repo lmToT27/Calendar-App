@@ -74,7 +74,7 @@ def test_migration_creates_backup(tmp_path, monkeypatch):
         database.MIGRATIONS + ["ALTER TABLE events ADD COLUMN extra TEXT;"],
     )
     d2 = Database(p)
-    assert d2.conn.execute("PRAGMA user_version").fetchone()[0] == 2
-    assert len(list((tmp_path / "backups").glob("cal-v1-*.db"))) == 1
+    assert d2.conn.execute("PRAGMA user_version").fetchone()[0] == len(database.MIGRATIONS)
+    assert len(list((tmp_path / "backups").glob("cal-v*-*.db"))) == 1
     assert len(d2.events_in_range(0, 10)) == 1
     d2.close()

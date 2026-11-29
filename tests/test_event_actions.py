@@ -39,6 +39,18 @@ def test_add_event_undo_redo_preserves_id(db):
     assert restored.notes == "Room 3"
 
 
+def test_add_event_undo_redo_restores_reminders(db):
+    history = History()
+    action = AddEventAction(db, Event("Meeting", 100, 200), (10, 30))
+    history.perform(action)
+    event_id = action.event.id
+    assert [item.offset_min for item in db.reminders_for_event(event_id)] == [30, 10]
+    history.undo()
+    assert db.reminders_for_event(event_id) == []
+    history.redo()
+    assert [item.offset_min for item in db.reminders_for_event(event_id)] == [30, 10]
+
+
 def test_update_event_undo_redo_uses_snapshot(db):
     original = Event("Before", 100, 200, notes="old")
     event_id = db.add_event(original)

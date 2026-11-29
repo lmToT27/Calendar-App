@@ -8,6 +8,7 @@ from cal.core.timeutil import all_day_date_range, local_datetime_to_timestamp
 from cal.ui.views.timeline import (
     DAY_TOP,
     adjacent_event,
+    core_layout,
     event_vertical_bounds,
     partition_events,
     query_range_for_day,
@@ -131,3 +132,8 @@ def test_adjacent_event_rejects_invalid_direction():
 
     with pytest.raises(ValueError, match="direction"):
         adjacent_event([event], event, 0)
+
+
+def test_core_layout_keeps_original_order():
+    events = [Event("a", 0, 10), Event("b", 2, 8), Event("c", 20, 30)]
+    assert core_layout(events) == [(0, 2), (1, 2), (0, 1)]

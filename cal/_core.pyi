@@ -27,6 +27,23 @@ class Event:
 def add(a: int, b: int) -> int: ...
 def sort_events(events: list[Event]) -> list[Event]: ...
 
+class LayoutItem:
+    index: int
+    column: int
+    columns: int
+
+def layout_events(events: list[Event]) -> list[LayoutItem]: ...
+def expand_recurrence_days(
+    start_ordinal: int,
+    range_start_ordinal: int,
+    range_end_ordinal: int,
+    frequency: str,
+    interval: int = 1,
+    by_weekdays: list[int] = [],
+    count: Optional[int] = None,
+    until_ordinal: Optional[int] = None,
+) -> list[int]: ...
+
 class Match:
     index: int
     score: int

@@ -6,7 +6,8 @@ from datetime import date, datetime, timedelta, tzinfo
 from typing import Iterable
 
 from cal.core.database import Database
-from cal.core.models import Event
+from cal.core.models import Event, to_core
+from cal.core.recurrence import expand_events
 from cal.core.timeutil import (
     all_day_date_range,
     all_day_timestamp_to_date,
@@ -35,6 +36,15 @@ _WEEKDAYS = (
     "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm",
     "Thứ Sáu", "Thứ Bảy", "Chủ Nhật",
 )
+
+
+def core_layout(events: list[Event]) -> list[tuple[int, int]]:
+    """Return `(column, total_columns)` in original event order."""
+    if not events:
+        return []
+    from cal import _core
+    items = _core.layout_events([to_core(event) for event in events])
+    return [(item.column, item.columns) for item in items]
 
 
 def query_range_for_day(day: date, tz: tzinfo | None = None) -> tuple[int, int]:
@@ -203,6 +213,9 @@ class Timeline(ctk.CTkFrame):
     def move_day(self, days: int) -> None:
         self.set_day(self.day + timedelta(days=days))
 
+    def move_period(self, direction: int) -> None:
+        self.move_day(direction)
+
     def go_today(self) -> None:
         today = datetime.now(self.tz).date()
         if today == self.day:
@@ -240,6 +253,11 @@ class Timeline(ctk.CTkFrame):
             self._selected_event.id if self._selected_event is not None else None)
         start, end = query_range_for_day(self.day, self.tz)
         events = self.db.events_in_range(start, end)
+        recurring_ids = [
+            event.id for event in events if event.rrule and event.id is not None]
+        exceptions = self.db.exceptions_for_events(recurring_ids, start, end)
+        events = expand_events(
+            events, self.day, self.day + timedelta(days=1), self.tz, exceptions)
         self._all_day_events, self._timed_events = partition_events(
             events, self.day, self.tz)
         visible = [*self._all_day_events, *self._timed_events]
@@ -298,14 +316,20 @@ class Timeline(ctk.CTkFrame):
                     AXIS_WIDTH, y + HOUR_HEIGHT / 2, width,
                     y + HOUR_HEIGHT / 2, fill=MINOR_GRID_COLOR)
 
-        for event in self._timed_events:
+        layouts = core_layout(self._timed_events)
+        for index, event in enumerate(self._timed_events):
             bounds = event_vertical_bounds(event, self.day, self.tz)
             if bounds is None:
                 continue
             top, event_bottom = bounds
             selected = self._is_selected(event)
+            column, columns = layouts[index]
+            available = max(80, width - AXIS_WIDTH - 22)
+            column_width = available / columns
+            left = AXIS_WIDTH + 10 + column * column_width
+            right = AXIS_WIDTH + 10 + (column + 1) * column_width - 4
             rectangle = canvas.create_rectangle(
-                AXIS_WIDTH + 10, top + 1, width - 12, event_bottom - 1,
+                left, top + 1, right, event_bottom - 1,
                 fill=SELECTED_EVENT_COLOR if selected else EVENT_COLOR,
                 outline=SELECTED_EVENT_OUTLINE if selected else EVENT_OUTLINE,
                 width=2 if selected else 1)
@@ -313,9 +337,9 @@ class Timeline(ctk.CTkFrame):
             end = timestamp_to_local_datetime(event.end_ts, self.tz)
             label = f"{start:%H:%M}–{end:%H:%M}  {event.title}"
             text = canvas.create_text(
-                AXIS_WIDTH + 18, top + 5, text=label, anchor="nw",
+                left + 8, top + 5, text=label, anchor="nw",
                 fill="white", font=("TkDefaultFont", 10, "bold"),
-                width=max(40, width - AXIS_WIDTH - 38))
+                width=max(40, right - left - 14))
             self._bind_event_click(canvas, (rectangle, text), event)
 
         self._draw_now_line(width)

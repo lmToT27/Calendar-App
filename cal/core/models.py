@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from cal import _core
 
 @dataclass
@@ -12,6 +12,9 @@ class Event:
     id: int | None = None
     created_at: int = 0
     updated_at: int = 0
+    # Runtime-only recurrence metadata; never persisted in the events table.
+    series_id: int | None = field(default=None, compare=False)
+    occurrence_ts: int | None = field(default=None, compare=False)
 
 def to_core(ev: Event) -> _core.Event:
     return _core.Event(

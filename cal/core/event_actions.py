@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from .database import Database
+from .database import Database, RecurrenceException
 from .models import Event
 
 
@@ -11,6 +11,7 @@ from .models import Event
 class AddEventAction:
     db: Database
     event: Event
+    reminder_offsets: tuple[int, ...] = ()
     label: str = field(init=False)
     _snapshot: Event | None = field(default=None, init=False, repr=False)
     _present: bool = field(default=False, init=False, repr=False)
@@ -30,6 +31,9 @@ class AddEventAction:
         else:
             self.db.restore_event(self._snapshot)
             self.event = replace(self._snapshot)
+        if self.event.id is not None:
+            for offset in self.reminder_offsets:
+                self.db.add_reminder(self.event.id, offset)
         self._present = True
 
     def undo(self) -> None:
@@ -79,6 +83,8 @@ class DeleteEventAction:
     label: str = field(default="Xóa event", init=False)
     _snapshot: Event | None = field(default=None, init=False, repr=False)
     _deleted: bool = field(default=False, init=False, repr=False)
+    _reminder_offsets: tuple[int, ...] = field(default=(), init=False, repr=False)
+    _exceptions: tuple[RecurrenceException, ...] = field(default=(), init=False, repr=False)
 
     @property
     def event(self) -> Event | None:
@@ -92,6 +98,9 @@ class DeleteEventAction:
             if current is None:
                 raise KeyError(self.event_id)
             self._snapshot = replace(current)
+            self._reminder_offsets = tuple(
+                item.offset_min for item in self.db.reminders_for_event(self.event_id))
+            self._exceptions = tuple(self.db.exceptions_for_event(self.event_id))
             self.label = f"Xóa event: {current.title}"
         if not self.db.delete_event(self.event_id):
             raise KeyError(self.event_id)
@@ -101,4 +110,9 @@ class DeleteEventAction:
         if not self._deleted or self._snapshot is None:
             raise RuntimeError("Event is not currently deleted")
         self.db.restore_event(self._snapshot)
+        for offset in self._reminder_offsets:
+            self.db.add_reminder(self.event_id, offset)
+        for item in self._exceptions:
+            self.db.set_exception(
+                item.event_id, item.occurrence_ts, item.kind, item.override_event)
         self._deleted = False

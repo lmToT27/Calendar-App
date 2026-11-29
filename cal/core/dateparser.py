@@ -18,7 +18,7 @@ _PUNCT = " ,;:-–—"
 
 @dataclass(frozen=True)
 class Span:
-    kind: str   # "range" | "time" | "date" | "allday" | "recur"
+    kind: str   # range | time | date | allday | recur | duration
     start: int  # index into ParseResult.text
     end: int
 
@@ -54,18 +54,32 @@ def normalize(text: str) -> tuple[str, str]:
 _L = r"(?<![a-z0-9])"
 _R = r"(?![a-z0-9])"
 _PRE = r"(?:(?:vao\s+luc|vao|luc)\s+)?"
-_T = r"(\d{1,2})(?::(\d{2})|h(\d{2})?)"
+_T = r"(\d{1,2})(?::(\d{2})|h(\d{2})?|\s*gio(?:\s+(\d{1,2}))?)"
+_PERIOD = r"(?:\s+(sang|chieu|toi))?"
 _NEXT_WEEK = r"tuan\s+(?:sau|toi)"
 _WD = r"(?:thu\s+(2|3|4|5|6|7|hai|ba|tu|nam|sau|bay)|chu\s*nhat)"
 
 _RANGE_RE = re.compile(
-    _L + r"(?:(?:tu|vao\s+luc|vao|luc)\s+)?" + _T + r"\s*(?:-|–|—|den)\s*" + _T + _R)
-_TIME_RE = re.compile(_L + _PRE + _T + _R)
+    _L + r"(?:(?:tu|vao\s+luc|vao|luc)\s+)?" + _T + _PERIOD
+    + r"\s*(?:-|–|—|den)\s*" + _T + _PERIOD + _R)
+_TIME_RE = re.compile(_L + _PRE + _T + _PERIOD + _R)
 _ALLDAY_RE = re.compile(_L + r"ca\s+ngay" + _R)
 _RECUR_WD_RE = re.compile(_L + r"moi\s+" + _WD + _R)
 _RECUR_RE = re.compile(_L + r"(?:hang|moi)\s+(ngay|tuan|thang|nam)" + _R)
 _DATE_RE = re.compile(
     _L + r"(?:(?:vao\s+)?ngay\s+)?(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?" + _R)
+_MONTH_DATE_RE = re.compile(
+    _L + r"(?:(?:vao\s+)?ngay\s+)?(\d{1,2})\s+thang\s+(\d{1,2})"
+    r"(?:\s+nam\s+(\d{4}|\d{2}))?" + _R)
+_UNTIL_DATE_RE = re.compile(
+    _L + r"(?:cho\s+den|den)\s+(?:ngay\s+)?"
+    r"(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?" + _R)
+_UNTIL_MONTH_DATE_RE = re.compile(
+    _L + r"(?:cho\s+den|den)\s+(?:ngay\s+)?"
+    r"(\d{1,2})\s+thang\s+(\d{1,2})(?:\s+nam\s+(\d{4}|\d{2}))?" + _R)
+_DURATION_RE = re.compile(
+    _L + r"(?:(?:trong|keo\s+dai)\s+)?(\d+)\s*(h|gio|phut|p)" + _R)
+_COUNT_RE = re.compile(_L + r"(?:trong\s+)?(\d+)\s+lan" + _R)
 _REL_RE = re.compile(_L + _PRE + r"(hom\s+nay|ngay\s+mai|ngay\s+mot|mai|mot)" + _R)
 _WD_RE = re.compile(
     _L + _PRE + r"(?:(" + _NEXT_WEEK + r")\s+)?" + _WD
@@ -73,8 +87,21 @@ _WD_RE = re.compile(
 _NEXTWEEK_RE = re.compile(_L + _NEXT_WEEK + _R)
 
 
-def _hm(h: str, m1: str | None, m2: str | None) -> time | None:
-    hh, mm = int(h), int(m1 or m2 or 0)
+def _hm(
+    h: str,
+    m1: str | None,
+    m2: str | None,
+    m3: str | None,
+    period: str | None,
+) -> time | None:
+    hh, mm = int(h), int(m1 or m2 or m3 or 0)
+    if period is not None:
+        if hh > 12:
+            return None
+        if period == "sang" and hh == 12:
+            hh = 0
+        elif period in {"chieu", "toi"} and hh < 12:
+            hh += 12
     if hh > 23 or mm > 59:
         return None
     return time(hh, mm)
@@ -126,11 +153,15 @@ def parse(text: str, now: datetime | None = None) -> ParseResult:
     all_day_flag = False
     freq: str | None = None
     recur_wd: int | None = None
+    recur_count: int | None = None
+    recur_until: date | None = None
+    duration: timedelta | None = None
     dsrc: tuple | None = None  # ("fixed", date) | ("wd", weekday, next_week)
 
     # --- recognition, in priority order; first match of each category wins ---
     for m in _RANGE_RE.finditer(norm):
-        a, b = _hm(*m.group(1, 2, 3)), _hm(*m.group(4, 5, 6))
+        a = _hm(*m.group(1, 2, 3, 4, 5))
+        b = _hm(*m.group(6, 7, 8, 9, 10))
         if t_start is None and a is not None and b is not None and free(m):
             t_start, t_end = a, b
             take("range", m)
@@ -151,7 +182,28 @@ def parse(text: str, now: datetime | None = None) -> ParseResult:
             freq = _FREQ_MAP[m.group(1)]
             take("recur", m)
 
+    if freq is not None:
+        for regex in (_UNTIL_DATE_RE, _UNTIL_MONTH_DATE_RE):
+            for m in regex.finditer(norm):
+                if recur_until is None and free(m):
+                    until = _make_date(m.group(1), m.group(2), m.group(3), today)
+                    if until is not None:
+                        recur_until = until
+                        take("recur", m)
+        for m in _COUNT_RE.finditer(norm):
+            count = int(m.group(1))
+            if recur_count is None and count > 0 and free(m):
+                recur_count = count
+                take("recur", m)
+
     for m in _DATE_RE.finditer(norm):
+        if dsrc is None and free(m):
+            d = _make_date(m.group(1), m.group(2), m.group(3), today)
+            if d is not None:
+                dsrc = ("fixed", d)
+                take("date", m)
+
+    for m in _MONTH_DATE_RE.finditer(norm):
         if dsrc is None and free(m):
             d = _make_date(m.group(1), m.group(2), m.group(3), today)
             if d is not None:
@@ -181,10 +233,20 @@ def parse(text: str, now: datetime | None = None) -> ParseResult:
             take("date", m)
 
     for m in _TIME_RE.finditer(norm):
-        t = _hm(*m.group(1, 2, 3))
+        t = _hm(*m.group(1, 2, 3, 4, 5))
         if t_start is None and t is not None and free(m):
             t_start = t
             take("time", m)
+
+    for m in _DURATION_RE.finditer(norm):
+        if duration is not None or not free(m):
+            continue
+        amount = int(m.group(1))
+        if amount <= 0:
+            continue
+        minutes = amount * 60 if m.group(2) in {"h", "gio"} else amount
+        duration = timedelta(minutes=minutes)
+        take("duration", m)
 
     # --- resolution ---
     if dsrc is None and recur_wd is not None:
@@ -221,7 +283,7 @@ def parse(text: str, now: datetime | None = None) -> ParseResult:
         else:
             start = datetime.combine(d, t_start)
             if t_end is None or t_end == t_start:
-                end = start + DEFAULT_DURATION
+                end = start + (duration or DEFAULT_DURATION)
             else:
                 end = datetime.combine(d, t_end)
                 if end < start:
@@ -234,6 +296,10 @@ def parse(text: str, now: datetime | None = None) -> ParseResult:
             rrule = f"FREQ=WEEKLY;BYDAY={_BYDAY[byday]}"
         else:
             rrule = f"FREQ={freq}"
+        if recur_count is not None:
+            rrule += f";COUNT={recur_count}"
+        elif recur_until is not None:
+            rrule += f";UNTIL={recur_until:%Y%m%d}"
 
     spans.sort(key=lambda s: s.start)
     return ParseResult(text=orig, title=_clean_title(orig, taken), start=start,
