@@ -127,6 +127,18 @@ class Database:
         ev.id, ev.created_at, ev.updated_at = new_id, now, now
         return new_id
 
+    def restore_event(self, ev: Event) -> None:
+        """Reinsert a deleted event snapshot with its original identity."""
+        if ev.id is None:
+            raise ValueError("Event has no id")
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO events (id, title, start_ts, end_ts, all_day, notes,"
+                " rrule, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (ev.id, ev.title, ev.start_ts, ev.end_ts, int(ev.all_day),
+                 ev.notes, ev.rrule, ev.created_at, ev.updated_at),
+            )
+
     def get_event(self, event_id: int) -> Event | None:
         row = self.conn.execute(
             "SELECT * FROM events WHERE id = ?", (event_id,)
