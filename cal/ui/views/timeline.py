@@ -27,6 +27,8 @@ MINOR_GRID_COLOR = "#292929"
 MUTED_TEXT_COLOR = "#929292"
 EVENT_COLOR = "#1f6aa5"
 EVENT_OUTLINE = "#4c91c7"
+SELECTED_EVENT_COLOR = "#287fbd"
+SELECTED_EVENT_OUTLINE = "#e8f4ff"
 NOW_COLOR = "#e5534b"
 
 _WEEKDAYS = (
@@ -107,6 +109,31 @@ def event_vertical_bounds(
     return top, bottom
 
 
+def adjacent_event(
+    events: Iterable[Event],
+    selected: Event | None,
+    direction: int,
+) -> Event | None:
+    """Move selection one event, clamping at the first/last event."""
+    if direction not in (-1, 1):
+        raise ValueError("direction must be -1 or 1")
+    ordered = list(events)
+    if not ordered:
+        return None
+    if selected is None:
+        return ordered[0] if direction > 0 else ordered[-1]
+
+    selected_index = None
+    for index, event in enumerate(ordered):
+        if (selected.id is not None and event.id == selected.id) or event is selected:
+            selected_index = index
+            break
+    if selected_index is None:
+        return ordered[0] if direction > 0 else ordered[-1]
+    next_index = max(0, min(len(ordered) - 1, selected_index + direction))
+    return ordered[next_index]
+
+
 class Timeline(ctk.CTkFrame):
     """Scrollable Canvas rendering one local calendar day."""
 
@@ -124,6 +151,7 @@ class Timeline(ctk.CTkFrame):
         self.tz = tz
         self._all_day_events: list[Event] = []
         self._timed_events: list[Event] = []
+        self._selected_event: Event | None = None
         self._clock_job: str | None = None
 
         self.grid_columnconfigure(0, weight=1)
@@ -168,14 +196,47 @@ class Timeline(ctk.CTkFrame):
         if day == self.day:
             return
         self.day = day
+        self._selected_event = None
         self.refresh()
         self.after_idle(self._scroll_to_initial_hour)
 
+    def move_day(self, days: int) -> None:
+        self.set_day(self.day + timedelta(days=days))
+
+    def go_today(self) -> None:
+        today = datetime.now(self.tz).date()
+        if today == self.day:
+            self._selected_event = None
+            self._draw_all_day()
+            self._draw_timeline()
+            self.after_idle(self._scroll_to_initial_hour)
+            return
+        self.set_day(today)
+
+    @property
+    def selected_event(self) -> Event | None:
+        return self._selected_event
+
+    def select_relative(self, direction: int) -> Event | None:
+        events = [*self._all_day_events, *self._timed_events]
+        self._selected_event = adjacent_event(
+            events, self._selected_event, direction)
+        self._draw_all_day()
+        self._draw_timeline()
+        self._scroll_to_selected()
+        return self._selected_event
+
     def refresh(self) -> None:
+        selected_id = (
+            self._selected_event.id if self._selected_event is not None else None)
         start, end = query_range_for_day(self.day, self.tz)
         events = self.db.events_in_range(start, end)
         self._all_day_events, self._timed_events = partition_events(
             events, self.day, self.tz)
+        visible = [*self._all_day_events, *self._timed_events]
+        self._selected_event = next(
+            (event for event in visible
+             if selected_id is not None and event.id == selected_id), None)
         self.heading.configure(
             text=f"{_WEEKDAYS[self.day.weekday()]}, {self.day:%d/%m/%Y}")
         self._draw_all_day()
@@ -195,13 +256,17 @@ class Timeline(ctk.CTkFrame):
 
         for index, event in enumerate(self._all_day_events):
             top = 5 + index * row_height
-            canvas.create_rectangle(
+            selected = self._is_selected(event)
+            rectangle = canvas.create_rectangle(
                 AXIS_WIDTH + 10, top, width - 10, top + row_height - 4,
-                fill=EVENT_COLOR, outline=EVENT_OUTLINE)
-            canvas.create_text(
+                fill=SELECTED_EVENT_COLOR if selected else EVENT_COLOR,
+                outline=SELECTED_EVENT_OUTLINE if selected else EVENT_OUTLINE,
+                width=2 if selected else 1)
+            text = canvas.create_text(
                 AXIS_WIDTH + 18, top + (row_height - 4) / 2,
                 text=event.title, anchor="w", fill="white",
                 font=("TkDefaultFont", 10, "bold"))
+            self._bind_event_click(canvas, (rectangle, text), event)
 
     def _draw_timeline(self) -> None:
         canvas = self.canvas
@@ -229,16 +294,20 @@ class Timeline(ctk.CTkFrame):
             if bounds is None:
                 continue
             top, event_bottom = bounds
-            canvas.create_rectangle(
+            selected = self._is_selected(event)
+            rectangle = canvas.create_rectangle(
                 AXIS_WIDTH + 10, top + 1, width - 12, event_bottom - 1,
-                fill=EVENT_COLOR, outline=EVENT_OUTLINE, width=1)
+                fill=SELECTED_EVENT_COLOR if selected else EVENT_COLOR,
+                outline=SELECTED_EVENT_OUTLINE if selected else EVENT_OUTLINE,
+                width=2 if selected else 1)
             start = timestamp_to_local_datetime(event.start_ts, self.tz)
             end = timestamp_to_local_datetime(event.end_ts, self.tz)
             label = f"{start:%H:%M}–{end:%H:%M}  {event.title}"
-            canvas.create_text(
+            text = canvas.create_text(
                 AXIS_WIDTH + 18, top + 5, text=label, anchor="nw",
                 fill="white", font=("TkDefaultFont", 10, "bold"),
                 width=max(40, width - AXIS_WIDTH - 38))
+            self._bind_event_click(canvas, (rectangle, text), event)
 
         self._draw_now_line(width)
 
@@ -270,6 +339,45 @@ class Timeline(ctk.CTkFrame):
         hour = max(0, now.hour - 1) if now.date() == self.day else 7
         total = DAY_TOP * 2 + DAY_HEIGHT
         self.canvas.yview_moveto((DAY_TOP + hour * HOUR_HEIGHT) / total)
+
+    def _scroll_to_selected(self) -> None:
+        event = self._selected_event
+        if event is None or event.all_day:
+            return
+        bounds = event_vertical_bounds(event, self.day, self.tz)
+        if bounds is None:
+            return
+        top, bottom = bounds
+        visible_top = self.canvas.canvasy(0)
+        visible_bottom = visible_top + self.canvas.winfo_height()
+        total = DAY_TOP * 2 + DAY_HEIGHT
+        if top < visible_top:
+            self.canvas.yview_moveto(max(0.0, (top - 16) / total))
+        elif bottom > visible_bottom:
+            target = bottom - self.canvas.winfo_height() + 16
+            self.canvas.yview_moveto(max(0.0, target / total))
+
+    def _is_selected(self, event: Event) -> bool:
+        selected = self._selected_event
+        if selected is None:
+            return False
+        if selected.id is not None and event.id is not None:
+            return selected.id == event.id
+        return selected is event
+
+    def _bind_event_click(
+        self, canvas: tk.Canvas, items: tuple[int, ...], event: Event,
+    ) -> None:
+        for item in items:
+            canvas.tag_bind(
+                item, "<Button-1>",
+                lambda _tk_event, selected=event: self._select_event(selected))
+
+    def _select_event(self, event: Event) -> None:
+        self._selected_event = event
+        self._draw_all_day()
+        self._draw_timeline()
+        self._scroll_to_selected()
 
     def _on_canvas_configure(self, _event) -> None:
         self._draw_timeline()

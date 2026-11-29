@@ -9,6 +9,7 @@ import traceback
 from cal.core import paths
 from cal.core.commands import Command, CommandRegistry, History
 from cal.core.database import Database
+from cal.core.timeutil import timestamp_to_local_datetime
 from cal.ui.ctk import ctk
 from cal.ui.keymap import event_to_spec, is_text_input, should_dispatch
 from cal.ui.views.timeline import Timeline
@@ -67,11 +68,50 @@ class App(ctk.CTk):
     def _register_commands(self) -> None:
         reg = self.registry
         reg.register(Command("app.quit", "Thoát CAL", self.quit_app, ("Ctrl+Q",)))
+        reg.register(Command("nav.today", "Đi đến hôm nay", self._nav_today, ("T",)))
+        reg.register(Command("nav.prev", "Ngày trước", self._nav_previous, ("Left",)))
+        reg.register(Command("nav.next", "Ngày sau", self._nav_next, ("Right",)))
+        reg.register(Command(
+            "event.select_previous", "Chọn event trước", self._select_previous,
+            ("Up",)))
+        reg.register(Command(
+            "event.select_next", "Chọn event sau", self._select_next,
+            ("Down",)))
         reg.register(Command("edit.undo", "Hoàn tác", self._undo, ("Ctrl+Z",)))
         reg.register(Command("edit.redo", "Làm lại", self._redo,
                              ("Ctrl+Shift+Z", "Ctrl+Y")))
         reg.register(Command("help.shortcuts", "Xem phím tắt", self._show_shortcuts, ("F1",)))
         reg.register(Command("debug.error", "Gây lỗi thử (debug)", self._debug_error))
+
+    def _nav_today(self) -> None:
+        self.timeline.go_today()
+        self.set_status(f"Hôm nay: {self.timeline.day:%d/%m/%Y}")
+
+    def _nav_previous(self) -> None:
+        self.timeline.move_day(-1)
+        self.set_status(f"Ngày: {self.timeline.day:%d/%m/%Y}")
+
+    def _nav_next(self) -> None:
+        self.timeline.move_day(1)
+        self.set_status(f"Ngày: {self.timeline.day:%d/%m/%Y}")
+
+    def _select_previous(self) -> None:
+        self._select_relative(-1)
+
+    def _select_next(self) -> None:
+        self._select_relative(1)
+
+    def _select_relative(self, direction: int) -> None:
+        event = self.timeline.select_relative(direction)
+        if event is None:
+            self.set_status("Ngày này không có event")
+            return
+        if event.all_day:
+            when = "Cả ngày"
+        else:
+            start = timestamp_to_local_datetime(event.start_ts, self.timeline.tz)
+            when = f"{start:%H:%M}"
+        self.set_status(f"Đã chọn: {when} · {event.title}")
 
     def _load_keybinds(self) -> None:
         result = self.registry.load_keybinds_file(paths.config_dir() / "keybinds.json")

@@ -1,10 +1,13 @@
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from cal.core.models import Event
 from cal.core.timeutil import all_day_date_range, local_datetime_to_timestamp
 from cal.ui.views.timeline import (
     DAY_TOP,
+    adjacent_event,
     event_vertical_bounds,
     partition_events,
     query_range_for_day,
@@ -98,3 +101,33 @@ def test_event_vertical_bounds_ignore_other_days_and_all_day_events():
 
     assert event_vertical_bounds(outside, DAY, HCM) is None
     assert event_vertical_bounds(all_day, DAY, HCM) is None
+
+
+def test_adjacent_event_starts_at_edge_and_moves_in_order():
+    first = Event("first", 1, 2, id=1)
+    second = Event("second", 2, 3, id=2)
+    third = Event("third", 3, 4, id=3)
+    events = [first, second, third]
+
+    assert adjacent_event(events, None, 1) is first
+    assert adjacent_event(events, None, -1) is third
+    assert adjacent_event(events, first, 1) is second
+    assert adjacent_event(events, third, -1) is second
+
+
+def test_adjacent_event_clamps_and_recovers_stale_selection():
+    first = Event("first", 1, 2, id=1)
+    last = Event("last", 2, 3, id=2)
+    stale = Event("stale", 3, 4, id=99)
+
+    assert adjacent_event([first, last], first, -1) is first
+    assert adjacent_event([first, last], last, 1) is last
+    assert adjacent_event([first, last], stale, 1) is first
+    assert adjacent_event([], None, 1) is None
+
+
+def test_adjacent_event_rejects_invalid_direction():
+    event = Event("event", 1, 2, id=1)
+
+    with pytest.raises(ValueError, match="direction"):
+        adjacent_event([event], event, 0)
