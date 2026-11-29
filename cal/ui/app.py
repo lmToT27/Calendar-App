@@ -5,12 +5,20 @@ import logging
 import sys
 import tkinter as tk
 import traceback
+from tkinter import messagebox
 
 from cal.core import paths
 from cal.core.commands import Command, CommandRegistry, History
 from cal.core.database import Database
+from cal.core.event_actions import (
+    AddEventAction,
+    DeleteEventAction,
+    UpdateEventAction,
+)
+from cal.core.models import Event
 from cal.core.timeutil import timestamp_to_local_datetime
 from cal.ui.ctk import ctk
+from cal.ui.event_form import EventForm, event_display_date
 from cal.ui.keymap import event_to_spec, is_text_input, should_dispatch
 from cal.ui.views.timeline import Timeline
 
@@ -27,6 +35,7 @@ class App(ctk.CTk):
         self.registry = registry
         self.history = history
         self._status_job: str | None = None
+        self._event_form: EventForm | None = None
 
         self.title("CAL")
         self.geometry("1000x700")
@@ -77,6 +86,10 @@ class App(ctk.CTk):
         reg.register(Command(
             "event.select_next", "Chọn event sau", self._select_next,
             ("Down",)))
+        reg.register(Command("event.new", "Thêm event", self._new_event, ("N",)))
+        reg.register(Command("event.edit", "Sửa event", self._edit_event, ("E",)))
+        reg.register(Command(
+            "event.delete", "Xóa event", self._delete_event, ("Delete",)))
         reg.register(Command("edit.undo", "Hoàn tác", self._undo, ("Ctrl+Z",)))
         reg.register(Command("edit.redo", "Làm lại", self._redo,
                              ("Ctrl+Shift+Z", "Ctrl+Y")))
@@ -113,6 +126,71 @@ class App(ctk.CTk):
             when = f"{start:%H:%M}"
         self.set_status(f"Đã chọn: {when} · {event.title}")
 
+    def _new_event(self) -> None:
+        self._open_event_form(None)
+
+    def _edit_event(self) -> None:
+        event = self.timeline.selected_event
+        if event is None:
+            self.set_status("Chọn một event trước khi sửa")
+            return
+        self._open_event_form(event)
+
+    def _open_event_form(self, event: Event | None) -> None:
+        if self._event_form is not None and self._event_form.winfo_exists():
+            self._event_form.lift()
+            self._event_form.focus_force()
+            return
+        callback = self._save_new_event if event is None else self._save_edited_event
+        self._event_form = EventForm(
+            self,
+            day=self.timeline.day,
+            event=event,
+            tz=self.timeline.tz,
+            on_save=callback,
+            on_close=self._event_form_closed,
+        )
+
+    def _event_form_closed(self) -> None:
+        self._event_form = None
+
+    def _save_new_event(self, event: Event) -> None:
+        action = AddEventAction(self.db, event)
+        self.history.perform(action)
+        self._show_changed_event(action.event)
+        self.set_status(f"Đã thêm: {action.event.title}")
+
+    def _save_edited_event(self, event: Event) -> None:
+        action = UpdateEventAction(self.db, event)
+        self.history.perform(action)
+        self._show_changed_event(action.event)
+        self.set_status(f"Đã sửa: {action.event.title}")
+
+    def _show_changed_event(self, event: Event) -> None:
+        target_day = event_display_date(event, self.timeline.tz)
+        if target_day != self.timeline.day:
+            self.timeline.set_day(target_day)
+        else:
+            self.timeline.refresh()
+        if event.id is not None:
+            self.timeline.select_event_by_id(event.id)
+
+    def _delete_event(self) -> None:
+        event = self.timeline.selected_event
+        if event is None or event.id is None:
+            self.set_status("Chọn một event trước khi xóa")
+            return
+        if not messagebox.askyesno(
+            "Xóa event",
+            f"Xóa “{event.title}”?",
+            parent=self,
+        ):
+            return
+        action = DeleteEventAction(self.db, event.id)
+        self.history.perform(action)
+        self.timeline.refresh()
+        self.set_status(f"Đã xóa: {event.title}")
+
     def _load_keybinds(self) -> None:
         result = self.registry.load_keybinds_file(paths.config_dir() / "keybinds.json")
         if result.errors:
@@ -123,11 +201,15 @@ class App(ctk.CTk):
 
     def _undo(self) -> None:
         action = self.history.undo()
+        if action is not None:
+            self.timeline.refresh()
         self.set_status("Không có gì để hoàn tác" if action is None
                         else f"Đã hoàn tác: {action.label}")
 
     def _redo(self) -> None:
         action = self.history.redo()
+        if action is not None:
+            self.timeline.refresh()
         self.set_status("Không có gì để làm lại" if action is None
                         else f"Đã làm lại: {action.label}")
 

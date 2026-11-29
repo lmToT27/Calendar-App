@@ -217,6 +217,15 @@ class Timeline(ctk.CTkFrame):
     def selected_event(self) -> Event | None:
         return self._selected_event
 
+    def select_event_by_id(self, event_id: int) -> Event | None:
+        events = [*self._all_day_events, *self._timed_events]
+        self._selected_event = next(
+            (event for event in events if event.id == event_id), None)
+        self._draw_all_day()
+        self._draw_timeline()
+        self._scroll_to_selected()
+        return self._selected_event
+
     def select_relative(self, direction: int) -> Event | None:
         events = [*self._all_day_events, *self._timed_events]
         self._selected_event = adjacent_event(
