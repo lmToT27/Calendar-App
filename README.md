@@ -99,6 +99,25 @@ Xem log trực tiếp:
 tail -f ~/.local/state/cal/cal.log
 ```
 
+### Gõ tiếng Việt với Fcitx5 trên XWayland
+
+Tk nhận tiếng Việt từ Fcitx5 qua XIM. Bật Bamboo hoặc Unikey và bảo đảm CAL
+nhận biến môi trường `XMODIFIERS=@im=fcitx`. Trên XWayland, Tk cần font bitmap
+X11 để khởi tạo XIM. Lệnh `cal` trong `home.nix` đăng ký thư mục font trước
+khi mở ứng dụng nếu phiên đang dùng Fcitx5.
+
+Nếu chạy trực tiếp bằng `python -m cal` trên NixOS, có thể đăng ký font cho
+phiên hiện tại bằng các lệnh sau.
+
+```bash
+xim_fonts=$(nix-build '<nixpkgs>' -A font-misc-misc --no-out-link) &&
+  xset fp+ "$xim_fonts/share/fonts/X11/misc"
+XMODIFIERS=@im=fcitx python -m cal
+```
+
+Nếu CAL đang chạy, dùng `Ctrl+Q` để thoát trước khi mở lại. Bấm `N`, bật bộ
+gõ và nhập `tieengs vieetj ` theo Telex. Dấu cách cuối xác nhận chữ đang gõ.
+
 ## 3. Hướng dẫn sử dụng hiện tại
 
 | Phím | Chức năng |

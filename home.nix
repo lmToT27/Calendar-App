@@ -7,10 +7,18 @@ let
     ps.pybind11
     ps.pytest
   ]);
+  calXimFonts = "${pkgs.font-misc-misc}/share/fonts/X11/misc";
   calLauncher = pkgs.writeShellApplication {
     name = "cal";
-    runtimeInputs = [ calPython pkgs.libnotify ];
+    runtimeInputs = [ calPython pkgs.libnotify pkgs.xset ];
     text = ''
+      # Tk uses X11 bitmap fonts to open Fcitx's XIM input context.
+      if [[ -n "''${DISPLAY:-}" && "''${XMODIFIERS:-}" == "@im=fcitx" ]]; then
+        case "$(xset q 2>/dev/null || true)" in
+          *"${calXimFonts}"*) ;;
+          *) xset fp+ "${calXimFonts}" || true ;;
+        esac
+      fi
       cd "${config.home.homeDirectory}/Projects/Calendar-App"
       exec python -m cal "$@"
     '';
