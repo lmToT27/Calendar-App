@@ -1,7 +1,12 @@
 from datetime import date
 
 from cal.core.models import Event
-from cal.ui.views.grid import events_by_day, month_range, week_range
+from cal.ui.ctk import ctk
+from cal.ui.views.grid import CalendarGrid, events_by_day, month_range, week_range
+
+
+def test_calendar_grid_preserves_customtkinter_frame_drawing_hook():
+    assert CalendarGrid._draw is ctk.CTkFrame._draw
 
 
 def test_week_range_is_monday_to_monday():

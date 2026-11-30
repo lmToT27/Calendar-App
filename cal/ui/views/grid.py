@@ -75,7 +75,7 @@ class CalendarGrid(ctk.CTkFrame):
         self.canvas = tk.Canvas(
             self, background=CANVAS_BG, highlightthickness=0, cursor="hand2")
         self.canvas.grid(row=1, column=0, sticky="nsew")
-        self.canvas.bind("<Configure>", lambda _event: self._draw())
+        self.canvas.bind("<Configure>", lambda _event: self._draw_calendar())
         self.refresh()
 
     def _range(self) -> tuple[date, date]:
@@ -109,13 +109,13 @@ class CalendarGrid(ctk.CTkFrame):
     def select_event_by_id(self, event_id: int) -> Event | None:
         self._selected_event = next(
             (event for event in self._events if event.id == event_id), None)
-        self._draw()
+        self._draw_calendar()
         return self._selected_event
 
     def select_relative(self, direction: int) -> Event | None:
         self._selected_event = adjacent_event(
             self._events, self._selected_event, direction)
-        self._draw()
+        self._draw_calendar()
         return self._selected_event
 
     def refresh(self) -> None:
@@ -139,9 +139,9 @@ class CalendarGrid(ctk.CTkFrame):
             self.heading.configure(text=f"Tuần {start_day:%d/%m} – {(end_day - timedelta(days=1)):%d/%m/%Y}")
         else:
             self.heading.configure(text=f"Tháng {self.day:%m/%Y}")
-        self._draw()
+        self._draw_calendar()
 
-    def _draw(self) -> None:
+    def _draw_calendar(self) -> None:
         canvas = self.canvas
         canvas.delete("all")
         width = max(560, canvas.winfo_width())
@@ -215,7 +215,7 @@ class CalendarGrid(ctk.CTkFrame):
 
     def _select(self, event: Event) -> None:
         self._selected_event = event
-        self._draw()
+        self._draw_calendar()
 
 
 class WeekView(CalendarGrid):
